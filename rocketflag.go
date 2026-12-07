@@ -48,6 +48,9 @@ type Client struct {
 	cache      *cache
 	defaultTTL time.Duration
 	maxEntries int
+	localCfg   *LocalConfig
+	local      *localEvaluator
+	localErr   error
 }
 
 // ClientOption defines a function type that modifies the Client.
@@ -93,6 +96,16 @@ func WithCacheMaxEntries(n int) ClientOption {
 	}
 }
 
+// WithLocalEval enables opt-in local snapshot evaluation using a project API
+// token (rf_...). When enabled, NewClient starts a background ETag poller and
+// hit-reporting flusher; call WaitReady and Close to manage its lifecycle.
+func WithLocalEval(cfg LocalConfig) ClientOption {
+	return func(c *Client) {
+		cfgCopy := cfg
+		c.localCfg = &cfgCopy
+	}
+}
+
 // CallOption modifies behaviour of a single GetFlag call.
 type CallOption func(*callOptions)
 
@@ -126,7 +139,37 @@ func NewClient(opts ...ClientOption) *Client {
 
 	client.cache = newCache(client.maxEntries)
 
+	if client.localCfg != nil {
+		le, err := newLocalEvaluator(client.apiUrl, client.client, *client.localCfg)
+		if err != nil {
+			client.localErr = err
+		} else {
+			client.local = le
+		}
+	}
+
 	return client
+}
+
+// WaitReady blocks until the initial local snapshot has loaded or ctx is
+// cancelled. It is a no-op when WithLocalEval is not configured.
+func (c *Client) WaitReady(ctx context.Context) error {
+	if c.localErr != nil {
+		return c.localErr
+	}
+	if c.local == nil {
+		return nil
+	}
+	return c.local.WaitReady(ctx)
+}
+
+// Close stops local evaluation background goroutines and flushes any buffered
+// hit counts. It is a safe no-op when WithLocalEval is not configured.
+func (c *Client) Close(ctx context.Context) error {
+	if c.local == nil {
+		return nil
+	}
+	return c.local.Close(ctx)
 }
 
 // GetFlag retrieves a feature flag from the RocketFlag API. The request is
@@ -137,6 +180,18 @@ func (c *Client) GetFlag(ctx context.Context, flagID string, userContext UserCon
 	}
 	if flagID == "." || flagID == ".." || strings.ContainsAny(flagID, "/\\") {
 		return nil, fmt.Errorf("invalid flagID: %q", flagID)
+	}
+
+	if c.localErr != nil {
+		return nil, c.localErr
+	}
+	if c.local != nil {
+		if c.local.hasSnapshot() {
+			return c.local.evaluate(flagID, userContext)
+		}
+		if !c.local.fallbackToRemote {
+			return nil, ErrSnapshotUnavailable
+		}
 	}
 
 	co := callOptions{}
