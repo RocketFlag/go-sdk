@@ -1,0 +1,346 @@
+{
+  "schemaVersion": 1,
+  "bucketVectors": [
+    { "flagId": "flag_123", "key": "user-42", "expectedBucket": 10 },
+    { "flagId": "flag_123", "key": "user-43", "expectedBucket": 21 },
+    { "flagId": "abc", "key": "alice@example.com", "expectedBucket": 92 },
+    { "flagId": "flag_utf8", "key": "café-🚀", "expectedBucket": 17 }
+  ],
+  "evalVectors": [
+    {
+      "name": "disabled single flag returns false despite cohort and 100pct",
+      "flag": { "id": "f_dis", "name": "Disabled", "kind": "flag", "enabled": false, "trafficPercentage": 100, "cohorts": ["vip"], "audience": null },
+      "context": { "cohort": "vip", "targetingKey": "user-42" },
+      "expected": false
+    },
+    {
+      "name": "enabled 100pct no cohorts no audience returns true",
+      "flag": { "id": "f_on", "name": "On", "kind": "flag", "enabled": true, "trafficPercentage": 100, "cohorts": [], "audience": null },
+      "context": {},
+      "expected": true
+    },
+    {
+      "name": "enabled 0pct no cohorts returns false even with sticky key",
+      "flag": { "id": "flag_123", "name": "Zero", "kind": "flag", "enabled": true, "trafficPercentage": 0, "cohorts": [], "audience": null },
+      "context": { "targetingKey": "user-42" },
+      "expected": false
+    },
+    {
+      "name": "sticky bucket boundary below (bucket 10 < 10 is false)",
+      "flag": { "id": "flag_123", "name": "Sticky10", "kind": "flag", "enabled": true, "trafficPercentage": 10, "cohorts": [], "audience": null },
+      "context": { "targetingKey": "user-42" },
+      "expected": false
+    },
+    {
+      "name": "sticky bucket boundary above (bucket 10 < 11 is true)",
+      "flag": { "id": "flag_123", "name": "Sticky11", "kind": "flag", "enabled": true, "trafficPercentage": 11, "cohorts": [], "audience": null },
+      "context": { "targetingKey": "user-42" },
+      "expected": true
+    },
+    {
+      "name": "cohort falls back as bucket key when targetingKey absent (bucket 92 < 93)",
+      "flag": { "id": "abc", "name": "CohortKey", "kind": "flag", "enabled": true, "trafficPercentage": 93, "cohorts": [], "audience": null },
+      "context": { "cohort": "alice@example.com" },
+      "expected": true
+    },
+    {
+      "name": "cohort falls back as bucket key when targetingKey absent (bucket 92 < 92 is false)",
+      "flag": { "id": "abc", "name": "CohortKeyOff", "kind": "flag", "enabled": true, "trafficPercentage": 92, "cohorts": [], "audience": null },
+      "context": { "cohort": "alice@example.com" },
+      "expected": false
+    },
+    {
+      "name": "cohort match short-circuits at 0pct",
+      "flag": { "id": "f_coh0", "name": "Cohort0", "kind": "flag", "enabled": true, "trafficPercentage": 0, "cohorts": ["beta"], "audience": null },
+      "context": { "cohort": "beta" },
+      "expected": true
+    },
+    {
+      "name": "cohort match short-circuits even when audience does not match",
+      "flag": {
+        "id": "f_coh_aud",
+        "name": "CohortSkipsAudience",
+        "kind": "flag",
+        "enabled": true,
+        "trafficPercentage": 0,
+        "cohorts": ["beta"],
+        "audience": {
+          "id": "aud1",
+          "name": "Pro",
+          "rules": [{ "conditions": [{ "key": "plan", "op": "in", "values": ["pro"] }] }]
+        }
+      },
+      "context": { "cohort": "beta", "plan": "free" },
+      "expected": true
+    },
+    {
+      "name": "non-matching cohort without audience returns false even at 100pct",
+      "flag": { "id": "f_coh_only", "name": "CohortOnly", "kind": "flag", "enabled": true, "trafficPercentage": 100, "cohorts": ["beta"], "audience": null },
+      "context": { "cohort": "other", "targetingKey": "user-42" },
+      "expected": false
+    },
+    {
+      "name": "missing cohort without audience when cohorts configured returns false",
+      "flag": { "id": "f_coh_only2", "name": "CohortOnly2", "kind": "flag", "enabled": true, "trafficPercentage": 100, "cohorts": ["beta"], "audience": null },
+      "context": { "targetingKey": "user-42" },
+      "expected": false
+    },
+    {
+      "name": "audience in matches exact case-sensitive string",
+      "flag": {
+        "id": "f_aud_in",
+        "name": "AudIn",
+        "kind": "flag",
+        "enabled": true,
+        "trafficPercentage": 100,
+        "cohorts": [],
+        "audience": {
+          "id": "aud1",
+          "name": "Pro",
+          "rules": [{ "conditions": [{ "key": "plan", "op": "in", "values": ["pro", "teams"] }] }]
+        }
+      },
+      "context": { "plan": "pro" },
+      "expected": true
+    },
+    {
+      "name": "audience in is case-sensitive",
+      "flag": {
+        "id": "f_aud_case",
+        "name": "AudCase",
+        "kind": "flag",
+        "enabled": true,
+        "trafficPercentage": 100,
+        "cohorts": [],
+        "audience": {
+          "id": "aud1",
+          "name": "Pro",
+          "rules": [{ "conditions": [{ "key": "plan", "op": "in", "values": ["pro"] }] }]
+        }
+      },
+      "context": { "plan": "Pro" },
+      "expected": false
+    },
+    {
+      "name": "audience not_in matches present non-excluded value",
+      "flag": {
+        "id": "f_aud_notin",
+        "name": "AudNotIn",
+        "kind": "flag",
+        "enabled": true,
+        "trafficPercentage": 100,
+        "cohorts": [],
+        "audience": {
+          "id": "aud1",
+          "name": "Paid",
+          "rules": [{ "conditions": [{ "key": "plan", "op": "not_in", "values": ["free"] }] }]
+        }
+      },
+      "context": { "plan": "pro" },
+      "expected": true
+    },
+    {
+      "name": "audience not_in rejects excluded value",
+      "flag": {
+        "id": "f_aud_notin2",
+        "name": "AudNotIn2",
+        "kind": "flag",
+        "enabled": true,
+        "trafficPercentage": 100,
+        "cohorts": [],
+        "audience": {
+          "id": "aud1",
+          "name": "Paid",
+          "rules": [{ "conditions": [{ "key": "plan", "op": "not_in", "values": ["free"] }] }]
+        }
+      },
+      "context": { "plan": "free" },
+      "expected": false
+    },
+    {
+      "name": "audience not_in never matches absent attribute",
+      "flag": {
+        "id": "f_aud_absent",
+        "name": "AudAbsent",
+        "kind": "flag",
+        "enabled": true,
+        "trafficPercentage": 100,
+        "cohorts": [],
+        "audience": {
+          "id": "aud1",
+          "name": "Paid",
+          "rules": [{ "conditions": [{ "key": "plan", "op": "not_in", "values": ["free"] }] }]
+        }
+      },
+      "context": { "country": "AU" },
+      "expected": false
+    },
+    {
+      "name": "audience not_in matches present empty string",
+      "flag": {
+        "id": "f_aud_empty",
+        "name": "AudEmpty",
+        "kind": "flag",
+        "enabled": true,
+        "trafficPercentage": 100,
+        "cohorts": [],
+        "audience": {
+          "id": "aud1",
+          "name": "Paid",
+          "rules": [{ "conditions": [{ "key": "plan", "op": "not_in", "values": ["free"] }] }]
+        }
+      },
+      "context": { "plan": "" },
+      "expected": true
+    },
+    {
+      "name": "audience starts_with matches prefix",
+      "flag": {
+        "id": "f_aud_sw",
+        "name": "AudSW",
+        "kind": "flag",
+        "enabled": true,
+        "trafficPercentage": 100,
+        "cohorts": [],
+        "audience": {
+          "id": "aud1",
+          "name": "APAC",
+          "rules": [{ "conditions": [{ "key": "region", "op": "starts_with", "values": ["ap-", "au-"] }] }]
+        }
+      },
+      "context": { "region": "ap-southeast-2" },
+      "expected": true
+    },
+    {
+      "name": "multi-rule OR with multi-condition AND",
+      "flag": {
+        "id": "f_aud_or_and",
+        "name": "AudOrAnd",
+        "kind": "flag",
+        "enabled": true,
+        "trafficPercentage": 100,
+        "cohorts": [],
+        "audience": {
+          "id": "aud1",
+          "name": "Target",
+          "rules": [
+            {
+              "conditions": [
+                { "key": "plan", "op": "in", "values": ["pro"] },
+                { "key": "country", "op": "in", "values": ["AU"] }
+              ]
+            },
+            {
+              "conditions": [
+                { "key": "internal", "op": "in", "values": ["true"] }
+              ]
+            }
+          ]
+        }
+      },
+      "context": { "plan": "free", "country": "US", "internal": true },
+      "expected": true
+    },
+    {
+      "name": "multi-condition AND fails when one condition fails",
+      "flag": {
+        "id": "f_aud_and_fail",
+        "name": "AudAndFail",
+        "kind": "flag",
+        "enabled": true,
+        "trafficPercentage": 100,
+        "cohorts": [],
+        "audience": {
+          "id": "aud1",
+          "name": "Target",
+          "rules": [
+            {
+              "conditions": [
+                { "key": "plan", "op": "in", "values": ["pro"] },
+                { "key": "seats", "op": "in", "values": ["5"] }
+              ]
+            }
+          ]
+        }
+      },
+      "context": { "plan": "pro", "seats": 10 },
+      "expected": false
+    },
+    {
+      "name": "audience match still applies sticky percentage",
+      "flag": {
+        "id": "flag_123",
+        "name": "AudPlusSticky",
+        "kind": "flag",
+        "enabled": true,
+        "trafficPercentage": 10,
+        "cohorts": [],
+        "audience": {
+          "id": "aud1",
+          "name": "Pro",
+          "rules": [{ "conditions": [{ "key": "plan", "op": "in", "values": ["pro"] }] }]
+        }
+      },
+      "context": { "targetingKey": "user-42", "plan": "pro" },
+      "expected": false
+    },
+    {
+      "name": "audience with cohorts configured allows non-cohort matching audience",
+      "flag": {
+        "id": "f_aud_and_coh",
+        "name": "AudAndCoh",
+        "kind": "flag",
+        "enabled": true,
+        "trafficPercentage": 100,
+        "cohorts": ["vip"],
+        "audience": {
+          "id": "aud1",
+          "name": "Pro",
+          "rules": [{ "conditions": [{ "key": "plan", "op": "in", "values": ["pro"] }] }]
+        }
+      },
+      "context": { "plan": "pro" },
+      "expected": true
+    },
+    {
+      "name": "groupflag unknown environment returns false",
+      "flag": {
+        "id": "gf_1",
+        "name": "Group",
+        "kind": "groupflag",
+        "environments": {
+          "prod": { "enabled": true, "trafficPercentage": 100, "cohorts": [], "audience": null }
+        }
+      },
+      "context": { "env": "staging" },
+      "expected": false
+    },
+    {
+      "name": "groupflag disabled environment returns false",
+      "flag": {
+        "id": "gf_2",
+        "name": "GroupDis",
+        "kind": "groupflag",
+        "environments": {
+          "prod": { "enabled": false, "trafficPercentage": 100, "cohorts": ["vip"], "audience": null }
+        }
+      },
+      "context": { "env": "prod", "cohort": "vip" },
+      "expected": false
+    },
+    {
+      "name": "groupflag sticky percentage hashes group flag id without env",
+      "flag": {
+        "id": "flag_123",
+        "name": "GroupSticky",
+        "kind": "groupflag",
+        "environments": {
+          "prod": { "enabled": true, "trafficPercentage": 11, "cohorts": [], "audience": null },
+          "staging": { "enabled": true, "trafficPercentage": 10, "cohorts": [], "audience": null }
+        }
+      },
+      "context": { "env": "prod", "targetingKey": "user-42" },
+      "expected": true
+    }
+  ]
+}
